@@ -10,6 +10,7 @@ import { Badge } from '../core/ui/Badge';
 import { formatPrice } from '../utils/formatters';
 import { Input } from '../core/ui/Input';
 import { ConfirmDialog } from '../core/ui/ConfirmDialog';
+import { editorialPlainText } from '../core/utils/richText';
 
 export const ActivityListPage: React.FC = () => {
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -60,17 +61,25 @@ export const ActivityListPage: React.FC = () => {
     loadActivities();
   }, []);
 
+  const descriptionPreviews = useMemo(() => {
+    return new Map(activities.map((activity) => [
+      activity.id,
+      editorialPlainText(activity.description ?? ''),
+    ]));
+  }, [activities]);
+
   const filteredActivities = useMemo(() => {
+    const query = searchQuery.toLowerCase();
     return activities.filter((act) => {
       const matchesType = selectedType === 'all' || act.type === selectedType;
       const matchesSearch =
-        searchQuery === '' ||
-        act.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        act.region.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        act.description.toLowerCase().includes(searchQuery.toLowerCase());
+        query === '' ||
+        act.title.toLowerCase().includes(query) ||
+        act.region.toLowerCase().includes(query) ||
+        descriptionPreviews.get(act.id)?.toLowerCase().includes(query);
       return matchesType && matchesSearch;
     });
-  }, [activities, selectedType, searchQuery]);
+  }, [activities, descriptionPreviews, selectedType, searchQuery]);
 
   const handleTogglePublish = async (act: Activity) => {
     const updatedStatus = !act.published;
@@ -324,7 +333,7 @@ export const ActivityListPage: React.FC = () => {
                       </div>
 
                       <p className="text-xs text-muted line-clamp-2 max-w-3xl leading-relaxed">
-                        {act.description}
+                        {descriptionPreviews.get(act.id)}
                       </p>
 
                       {act.highlights && act.highlights.length > 0 && (
