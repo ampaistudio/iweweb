@@ -36,31 +36,25 @@ require_once __DIR__ . '/core/newsletter/NewsletterController.php';
 require_once __DIR__ . '/core/seo/PrerenderController.php';
 require_once __DIR__ . '/core/seo/SitemapController.php';
 
-// Load Domain Controllers (iWE Tourism)
 require_once __DIR__ . '/activities/ActivityController.php';
 require_once __DIR__ . '/activities/ActivityImageController.php';
 require_once __DIR__ . '/activities/ActivitySocialController.php';
 require_once __DIR__ . '/activities/ActivityDuplicationService.php';
 require_once __DIR__ . '/activities/ActivityTypeController.php';
 
-// Handle CORS & Options pre-flight
 handleCors($config);
 
-// Initialize secure session
 startAppSession($config);
 
-// Initialize Database connection
 try {
     $pdo = Database::getConnection($config['db']);
 } catch (Throwable $e) {
     jsonError('No se pudo establecer conexión con la base de datos.', 500);
 }
 
-// Extract Request Method and Path
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
 
-// Normalize path: strip script directory or /api prefix
 $basePath = '/api';
 if (str_starts_with($uri, $basePath)) {
     $path = substr($uri, strlen($basePath));
@@ -70,9 +64,6 @@ if (str_starts_with($uri, $basePath)) {
 $path = '/' . trim($path, '/');
 $segments = array_values(array_filter(explode('/', $path)));
 
-// -----------------------------------------------------------------------------
-// Router Dispatcher
-// -----------------------------------------------------------------------------
 try {
     // Direct Dynamic XML Sitemap Generator (via .htaccess rewrite or /api/sitemap.xml)
     if (!empty($_GET['sitemap']) || (!empty($segments) && ($segments[0] === 'sitemap.xml' || $segments[0] === 'sitemap'))) {
@@ -500,10 +491,9 @@ try {
         jsonError('Ruta de salud del sitio no encontrada.', 404);
     }
 
-    // Unmatched route
     jsonError("Ruta '{$uri}' no encontrada en la API.", 404);
 
 } catch (Throwable $e) {
     error_log('Unhandled API exception: ' . $e->getMessage() . "\n" . $e->getTraceAsString());
-    jsonError('Error interno del servidor: ' . $e->getMessage(), 500);
+    jsonError('Error interno del servidor.', 500);
 }
