@@ -16,6 +16,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/HealthRuntimeChecker.php';
 require_once __DIR__ . '/HealthDependencyChecker.php';
 require_once __DIR__ . '/HealthBackupService.php';
+require_once __DIR__ . '/LocalMaintenance.php';
+require_once __DIR__ . '/SiteExportService.php';
 require_once __DIR__ . '/HealthTelegramNotifier.php';
 
 class SiteHealthController {
@@ -24,6 +26,7 @@ class SiteHealthController {
     private string $backupsDir;
     private string $cacheDir;
     private string $rootDir;
+    private ?string $activeRelease;
 
     private HealthRuntimeChecker $runtimeChecker;
     private HealthDependencyChecker $dependencyChecker;
@@ -40,8 +43,9 @@ class SiteHealthController {
         $this->ensureDirectories();
 
         $panelDir = $this->config['app']['panel_dir'] ?? 'admin-panel';
+        $this->activeRelease = LocalMaintenance::activeRelease($this->config);
         $this->runtimeChecker = new HealthRuntimeChecker($this->pdo, $this->config, $this->cacheDir);
-        $this->dependencyChecker = new HealthDependencyChecker($this->rootDir, $this->cacheDir, $panelDir);
+        $this->dependencyChecker = new HealthDependencyChecker($this->activeRelease ?? $this->rootDir, $this->cacheDir, $panelDir);
         $this->backupService = new HealthBackupService($this->pdo, $this->config, $this->backupsDir);
         $this->telegramNotifier = new HealthTelegramNotifier($this->config, $this->cacheDir);
     }
@@ -75,6 +79,7 @@ class SiteHealthController {
      */
     public function getStatus(): void {
         requireAdmin($this->pdo);
+        header('Cache-Control: no-store');
 
         $refresh = isset($_GET['refresh']) && $_GET['refresh'] === 'true';
 
@@ -112,6 +117,7 @@ class SiteHealthController {
         }
 
         jsonSuccess([
+            'release'          => $this->activeRelease === null ? 'baseline' : basename($this->activeRelease),
             'status'           => $overallSeverity,
             'summary'          => [
                 'total_components'   => count($severities),
@@ -181,9 +187,38 @@ class SiteHealthController {
             jsonError('El archivo de respaldo solicitado no existe.', 404);
         }
 
-        // Stream file download
+        $this->sendArchive($filePath, $cleanFilename);
+    }
+
+    public function exportSite(?string $filename = null): void {
+        requireAdmin($this->pdo);
+        session_write_close();
+        $service = new SiteExportService($this->pdo, $this->config, $this->rootDir, $this->backupsDir, $this->backupService);
+
+        if ($filename !== null) {
+            $path = $service->path($filename);
+            if ($path === null) jsonError('La exportación no existe o ya venció.', 404);
+            $this->sendArchive($path, $filename);
+        }
+
+        if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+            jsonError('Se requiere una solicitud JSON.', 415);
+        }
+        @set_time_limit(180);
+        header('Cache-Control: no-store');
+        try {
+            jsonSuccess(['filename' => $service->create()]);
+        } catch (LogicException $error) {
+            jsonError($error->getMessage(), 409);
+        } catch (Throwable $error) {
+            error_log('Error al exportar iWE: ' . $error->getMessage());
+            jsonError('No se pudo exportar el sitio. Verificá que los builds estén instalados y que haya espacio disponible.', 500);
+        }
+    }
+
+    private function sendArchive(string $filePath, string $filename): void {
         header('Content-Type: application/zip');
-        header('Content-Disposition: attachment; filename="' . $cleanFilename . '"');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('Content-Length: ' . filesize($filePath));
         header('Cache-Control: no-cache, must-revalidate');
         header('Pragma: no-cache');

@@ -50,7 +50,19 @@ function NavTreeItems({
           : <a href={item.href} onClick={onNavigate}>{item.label}</a>;
 
         return (
-          <div className="nav-tree-item" key={item.id}>
+          <div
+            className="nav-tree-item"
+            key={item.id}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !hasChildren || !expanded) return;
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget
+                .querySelector<HTMLButtonElement>(":scope > .nav-tree-row > .nav-tree-toggle")
+                ?.focus();
+              toggleGroup(item.id);
+            }}
+          >
             <div className="nav-tree-row">
               {link}
               {hasChildren && (

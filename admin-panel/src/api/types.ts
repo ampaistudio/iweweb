@@ -376,6 +376,7 @@ export interface SiteHealthTelegram {
 }
 
 export interface SiteHealthStatusResponse {
+  release?: string;
   status: HealthSeverity;
   summary: {
     total_components: number;

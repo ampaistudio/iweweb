@@ -20,6 +20,7 @@ export const SiteHealthPage: React.FC = () => {
     activeTab,
     setActiveTab,
     loadData,
+    refreshAfterUpdate,
     handleCreateBackup,
     handleNotifyTelegram,
   } = useSiteHealthState();
@@ -127,7 +128,7 @@ export const SiteHealthPage: React.FC = () => {
         onCreateBackup={handleCreateBackup}
       />
 
-      <UpdatePlanSection />
+      <UpdatePlanSection diagnosedRelease={healthData?.release} onReleaseChanged={refreshAfterUpdate} />
 
       {/* SECTION 3: Frontend & Dashboard Dependencies Table */}
       {healthData && (

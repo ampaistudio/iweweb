@@ -79,7 +79,19 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return (data?.data !== undefined ? data.data : data) as T;
 }
 
-export interface MaintenanceState { automatic: boolean; busy: boolean; online: boolean; message: string }
+export interface MaintenanceState {
+  release?: string;
+  automatic: boolean;
+  busy: boolean;
+  online: boolean;
+  message: string;
+  phase?: 'idle' | 'queued' | 'checking' | 'installing' | 'building' | 'testing' | 'publishing'
+    | 'completed' | 'partial' | 'failed' | 'interrupted' | 'verified';
+  elapsedSeconds?: number | null;
+  applied?: number | null;
+  batches?: number | null;
+  deferred?: number | null;
+}
 
 export const api = {
   auth: {
@@ -374,6 +386,10 @@ export const api = {
       request<SiteHealthStatusResponse>(`/health/status${refresh ? '?refresh=true' : ''}`, { method: 'GET' }),
     createBackup: () =>
       request<BackupCreateResponse>('/health/backup', { method: 'POST' }),
+    exportSite: () =>
+      request<{ filename: string }>('/health/export', { method: 'POST', body: '{}' }),
+    getExportUrl: (filename: string) =>
+      `${API_BASE}/health/export/${encodeURIComponent(filename)}`,
     listBackups: () =>
       request<BackupListResponse>('/health/backups', { method: 'GET' }),
     getDownloadUrl: (filename: string) =>

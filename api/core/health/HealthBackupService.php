@@ -216,7 +216,7 @@ class HealthBackupService {
         return null;
     }
 
-    public function generatePdoDump(string $outputSqlPath, string $dbName): void {
+    public function generatePdoDump(string $outputSqlPath, string $dbName, bool $portable = false): void {
         $handle = fopen($outputSqlPath, 'w');
         if (!$handle) {
             throw new RuntimeException("No se pudo escribir el archivo SQL temporal: {$outputSqlPath}");
@@ -224,7 +224,7 @@ class HealthBackupService {
 
         fwrite($handle, "-- ====================================================\n");
         fwrite($handle, "-- iWE Database SQL Dump (PDO Fallback)\n");
-        fwrite($handle, "-- Database: `{$dbName}`\n");
+        if (!$portable) fwrite($handle, "-- Database: `{$dbName}`\n");
         fwrite($handle, "-- Date: " . date('Y-m-d H:i:s') . "\n");
         fwrite($handle, "-- ====================================================\n\n");
         fwrite($handle, "SET FOREIGN_KEY_CHECKS=0;\n");
@@ -236,44 +236,45 @@ class HealthBackupService {
         $tables = $tablesStmt->fetchAll(PDO::FETCH_COLUMN);
 
         foreach ($tables as $table) {
+            $identifier = str_replace('`', '``', $table);
             // Drop & Create Table
             fwrite($handle, "-- -----------------------------------------------------\n");
             fwrite($handle, "-- Structure for table `{$table}`\n");
             fwrite($handle, "-- -----------------------------------------------------\n");
-            fwrite($handle, "DROP TABLE IF EXISTS `{$table}`;\n");
+            fwrite($handle, "DROP TABLE IF EXISTS `{$identifier}`;\n");
 
-            $createStmt = $this->pdo->query("SHOW CREATE TABLE `{$table}`");
+            $createStmt = $this->pdo->query("SHOW CREATE TABLE `{$identifier}`");
             $createRow = $createStmt->fetch(PDO::FETCH_NUM);
             if (!empty($createRow[1])) {
                 fwrite($handle, $createRow[1] . ";\n\n");
             }
 
             // Dump Rows
-            $rowsStmt = $this->pdo->query("SELECT * FROM `{$table}`");
-            $rows = $rowsStmt->fetchAll(PDO::FETCH_ASSOC);
-
-            if (!empty($rows)) {
-                fwrite($handle, "-- Dumping data for table `{$table}`\n");
-                $columns = array_keys($rows[0]);
-                $colNames = implode('`, `', $columns);
-
-                foreach (array_chunk($rows, 50) as $chunk) {
-                    $valSets = [];
-                    foreach ($chunk as $row) {
-                        $escapedVals = [];
-                        foreach ($row as $val) {
-                            if ($val === null) {
-                                $escapedVals[] = 'NULL';
-                            } else {
-                                $escapedVals[] = $this->pdo->quote((string)$val);
-                            }
-                        }
-                        $valSets[] = '(' . implode(', ', $escapedVals) . ')';
+            if ($portable && $table === 'password_reset_tokens') continue;
+            $rowsStmt = $this->pdo->query("SELECT * FROM `{$identifier}`");
+            $row = $rowsStmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) continue;
+            fwrite($handle, "-- Dumping data for table `{$table}`\n");
+            $columns = array_keys($row);
+            $colNames = implode('`, `', array_map(static fn ($name) => str_replace('`', '``', $name), $columns));
+            while ($row !== false) {
+                $valSets = [];
+                do {
+                    if ($portable && $table === 'users') {
+                        $row['email'] = 'cuenta-retirada-' . (int)$row['id'] . '@example.invalid';
+                        $row['password_hash'] = '!';
                     }
-                    fwrite($handle, "INSERT INTO `{$table}` (`{$colNames}`) VALUES\n" . implode(",\n", $valSets) . ";\n");
+                    $escaped = array_map(fn ($value) => $value === null ? 'NULL' : $this->pdo->quote((string)$value), $row);
+                    $valSets[] = '(' . implode(', ', $escaped) . ')';
+                    $row = $rowsStmt->fetch(PDO::FETCH_ASSOC);
+                } while ($row !== false && count($valSets) < 50);
+                $sql = "INSERT INTO `{$identifier}` (`{$colNames}`) VALUES\n" . implode(",\n", $valSets) . ";\n";
+                if (fwrite($handle, $sql) !== strlen($sql)) {
+                    fclose($handle);
+                    throw new RuntimeException('No se pudo guardar el volcado completo.');
                 }
-                fwrite($handle, "\n");
             }
+            fwrite($handle, "\n");
         }
 
         fwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");

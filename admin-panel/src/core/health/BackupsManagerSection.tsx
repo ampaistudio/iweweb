@@ -15,8 +15,48 @@ export const BackupsManagerSection: React.FC<BackupsManagerSectionProps> = ({
   creatingBackup,
   onCreateBackup,
 }) => {
+  const [exporting, setExporting] = React.useState(false);
+  const [exportUrl, setExportUrl] = React.useState('');
+  const [exportError, setExportError] = React.useState('');
+
+  async function exportSite() {
+    setExporting(true);
+    setExportError('');
+    setExportUrl('');
+    try {
+      const { filename } = await api.health.exportSite();
+      const url = api.health.getExportUrl(filename);
+      setExportUrl(url);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'No se pudo exportar el sitio.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
+      <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-lg font-bold text-primary">Migrar a otro hosting</h2>
+          <p className="mt-0.5 text-xs text-secondary">
+            Descargá la web, el panel, los medios y la base de datos en un ZIP con instrucciones de instalación.
+          </p>
+          {exportError && <p role="alert" className="mt-2 text-sm text-red-600">{exportError}</p>}
+          {exportUrl && (
+            <p role="status" className="mt-2 text-sm text-secondary">
+              ZIP listo. <a href={exportUrl} download className="underline">Volver a descargar</a>
+            </p>
+          )}
+        </div>
+        <Button variant="primary" onClick={exportSite} disabled={exporting || creatingBackup}>
+          {exporting ? 'Preparando el ZIP…' : 'Exportar sitio completo'}
+        </Button>
+      </Card>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-primary flex items-center gap-2">
@@ -29,7 +69,7 @@ export const BackupsManagerSection: React.FC<BackupsManagerSectionProps> = ({
         <Button
           variant="primary"
           onClick={onCreateBackup}
-          disabled={creatingBackup}
+          disabled={creatingBackup || exporting}
           className="flex items-center gap-2 shrink-0"
         >
           {creatingBackup ? (
@@ -50,7 +90,7 @@ export const BackupsManagerSection: React.FC<BackupsManagerSectionProps> = ({
           <div className="p-8 text-center text-secondary text-sm">
             <p className="text-2xl mb-2">📁</p>
             <p className="font-medium text-primary">No hay respaldos generados todavía</p>
-            <p className="text-xs mt-1">Haz click en "Hacer Backup Ahora" para generar el primer respaldo completo del sitio.</p>
+              <p className="text-xs mt-1">Usá «Hacer Backup Ahora» para guardar la base, la configuración y los medios.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">

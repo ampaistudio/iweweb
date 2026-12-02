@@ -40,7 +40,7 @@
     RewriteRule ^(?:assets|api/uploads)/ index.php [L]
 
     # Only entry points and explicit root public files bypass the controller.
-    RewriteRule ^(?:index\.php|index\.html|robots\.txt|favicon\.ico|api/index\.php)$ - [L]
+    RewriteRule ^(?:index\.php|api/index\.php)$ - [L]
     RewriteRule ^\.well-known/acme-challenge/[A-Za-z0-9_-]+$ - [L]
     RewriteRule ^api(?:/|$) api/index.php [QSA,L]
 

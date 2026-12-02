@@ -1,10 +1,12 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { serveTestBuilds } from './serve_test_builds.mjs';
 const require = createRequire(process.env.IWE_TEST_RUNTIME_PACKAGE || import.meta.url);
 const { chromium } = require('playwright');
 const web = process.env.IWE_TEST_WEB_URL || 'http://127.0.0.1:5173';
 const panel = process.env.IWE_TEST_PANEL_URL || 'http://127.0.0.1:5174';
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const executablePath = process.env.IWE_TEST_CHROMIUM_PATH;
+const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
 const errors = [];
@@ -22,7 +24,8 @@ const writes = [];
 const rich = '<h2>Detalle</h2><p>Texto <strong>destacado</strong> &amp; claro</p><ul><li>Uno</li></ul>';
 const pkg = { id:'test', title:'Paquete de prueba', duration:'2 días', description:rich, intro_text:rich, intro_title:'Introducción', price_amount:100, price_currency:'EUR', price_unit:'', published:1, media:[], image_url:'', highlights:[rich], itinerary:[rich], translations:{ ca:{},en:{},fr:{} } };
 const post = { id:1, slug:'test', title:'Noticia de prueba', body:rich, status:'draft', origin:'web', cover_media_id:null, translations:{ca:{title:'',body:''},en:{title:'',body:''},fr:{title:'',body:''}}, social_links:[] };
-await page.route('**/*', (route) => ['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+await serveTestBuilds(page);
+await page.route('**/*', (route) => ['127.0.0.1','localhost'].includes(new URL(route.request().url()).hostname) ? route.fallback() : route.abort());
 await page.route('**/api/**', async (route) => {
   const request = route.request();
   const url = new URL(request.url());

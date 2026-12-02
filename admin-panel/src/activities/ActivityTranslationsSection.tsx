@@ -1,4 +1,5 @@
 import React from 'react';
+import { RichText } from '../../../src/components/RichText';
 import { Card } from '../core/ui/Card';
 import { Input } from '../core/ui/Input';
 import { RichTextEditor } from '../core/ui/RichTextEditor';
@@ -271,7 +272,7 @@ export const ActivityTranslationsSection: React.FC<ActivityTranslationsSectionPr
             <div className="p-3 bg-bg rounded-xl border border-border text-xs text-muted">
               <span className="font-semibold text-primary block mb-1">Descripción base en Español:</span>
               {baseDescription ? (
-                <div className="rich-text-content leading-relaxed" dangerouslySetInnerHTML={{ __html: baseDescription }} />
+                <RichText value={baseDescription} className="leading-relaxed" />
               ) : (
                 <p className="leading-relaxed">(Sin descripción ingresada aún)</p>
               )}

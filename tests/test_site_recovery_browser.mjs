@@ -1,9 +1,11 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { serveTestBuilds } from './serve_test_builds.mjs';
 
 const require = createRequire(process.env.IWE_TEST_RUNTIME_PACKAGE || import.meta.url);
 const { chromium } = require('playwright');
-const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+const executablePath = process.env.IWE_TEST_CHROMIUM_PATH;
+const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' });
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
 const base = process.env.IWE_TEST_WEB_URL || 'http://127.0.0.1:5173';
@@ -11,6 +13,7 @@ let failContent = true;
 let forceRenderError = false;
 let starts = [];
 
+await serveTestBuilds(page);
 await page.route('**/api/**', async (route) => {
   const path = new URL(route.request().url()).pathname;
   if (!path.startsWith('/api/')) return route.continue();

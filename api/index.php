@@ -466,16 +466,42 @@ try {
     if ($resource === 'health') {
         $sub = $segments[1] ?? '';
 
+        if ($sub === 'release' && $method === 'GET') {
+            requireAdmin($pdo);
+            header('Cache-Control: no-store');
+            require_once __DIR__ . '/core/health/LocalMaintenance.php';
+            $activeRelease = LocalMaintenance::activeRelease($config);
+            $manifestPath = $activeRelease === null ? __DIR__ . '/storage/release.json' : $activeRelease . '/release.json';
+            if (LocalMaintenance::productionEnabled($config)) {
+                header('X-IWE-Release: ' . ($activeRelease !== null ? basename($activeRelease) : 'baseline'));
+            }
+            $release = is_readable($manifestPath)
+                ? json_decode((string)file_get_contents($manifestPath), true)
+                : null;
+            $hasHistory = (bool)$pdo->query(
+                "SELECT 1 FROM information_schema.tables
+                 WHERE table_schema = DATABASE() AND table_name = 'iwe_migration_history'"
+            )->fetchColumn();
+            $applied = $hasHistory
+                ? $pdo->query('SELECT filename, applied_at FROM iwe_migration_history ORDER BY filename')->fetchAll(PDO::FETCH_ASSOC)
+                : null;
+            jsonSuccess(['release' => $release, 'recorded_migrations' => $applied]);
+        }
+
         if ($sub === 'maintenance' && in_array($method, ['GET','POST'], true)) {
             requireAdmin($pdo);
             require_once __DIR__ . '/core/health/LocalMaintenance.php';
-            LocalMaintenance::handle($method);
+            LocalMaintenance::handle($method, $config);
         }
         $healthController = new SiteHealthController($pdo, $config);
         if ($sub === 'status' && $method === 'GET') {
             $healthController->getStatus();
         } elseif ($sub === 'backup' && $method === 'POST') {
             $healthController->createBackup();
+        } elseif ($sub === 'export' && $method === 'POST' && count($segments) === 2) {
+            $healthController->exportSite();
+        } elseif ($sub === 'export' && $method === 'GET' && count($segments) === 3) {
+            $healthController->exportSite($segments[2]);
         } elseif ($sub === 'backups') {
             $backupFilename = $segments[2] ?? null;
             if ($backupFilename === null && $method === 'GET') {

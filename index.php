@@ -13,18 +13,16 @@ require_once __DIR__ . '/api/core/PublicFilePolicy.php';
 $requestUri = publicRequestPath($_SERVER['REQUEST_URI'] ?? '/');
 rejectPrivateRequest($requestUri);
 
-// An opt-in loopback preview serves the release selected by the local worker.
-$releaseRoot = __DIR__;
-$webRoot = __DIR__;
-if (PHP_SAPI === 'cli-server' && getenv('IWE_LOCAL_RELEASES') === '1'
-    && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)) {
-    require_once __DIR__ . '/api/core/health/LocalMaintenance.php';
-    $private = realpath(LocalMaintenance::directory());
-    $active = realpath($private . '/active');
-    if ($active !== false && dirname($active) === $private && str_starts_with(basename($active), 'release-')) {
-        $releaseRoot = $active;
-    }
-    $webRoot = $releaseRoot . '/dist';
+require_once __DIR__ . '/api/core/health/LocalMaintenance.php';
+$config = require __DIR__ . '/api/config/config.php';
+$productionMaintenance = LocalMaintenance::productionEnabled($config);
+$activeRelease = LocalMaintenance::activeRelease($config);
+$releaseRoot = $activeRelease ?? __DIR__;
+$webRoot = $activeRelease !== null || (PHP_SAPI === 'cli-server' && getenv('IWE_LOCAL_RELEASES') === '1'
+    && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true))
+    ? $releaseRoot . '/dist' : __DIR__;
+if ($productionMaintenance) {
+    header('X-IWE-Release: ' . ($activeRelease !== null ? basename($activeRelease) : 'baseline'));
 }
 
 // Use the same file containment checks under PHP's server and Apache.
@@ -40,7 +38,7 @@ if (in_array($requestUri, ['/index.html', '/robots.txt', '/favicon.ico'], true))
     if ($staticFile === null) { http_response_code(404); exit; }
 }
 if ($staticFile !== null) {
-    serveStaticAsset($staticFile);
+    serveStaticAsset($staticFile, $productionMaintenance && $requestUri === '/index.html');
     exit;
 }
 if ($requestUri === '/api' || str_starts_with($requestUri, '/api/')) {
@@ -48,8 +46,6 @@ if ($requestUri === '/api' || str_starts_with($requestUri, '/api/')) {
     exit;
 }
 
-// Load application configuration
-$config = require __DIR__ . '/api/config/config.php';
 $panelSlug = trim((string)($config['app']['panel_slug'] ?? ''), '/');
 $panelDir = trim((string)($config['app']['panel_dir'] ?? 'admin-panel'), '/');
 
@@ -113,6 +109,7 @@ if ($panelSlug !== '' && $firstSegment === $panelSlug) {
 $mainIndex = $webRoot . '/index.html';
 if (file_exists($mainIndex)) {
     header('Content-Type: text/html; charset=UTF-8');
+    if ($productionMaintenance) header('Cache-Control: no-store');
     readfile($mainIndex);
     exit;
 }
@@ -124,7 +121,7 @@ exit;
 /**
  * Helper to serve compiled static assets with appropriate Content-Type and caching
  */
-function serveStaticAsset(string $filePath): void {
+function serveStaticAsset(string $filePath, bool $noStore = false): void {
     $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
     $mimes = [
         'js'   => 'application/javascript; charset=UTF-8',
@@ -151,7 +148,9 @@ function serveStaticAsset(string $filePath): void {
     header('Content-Type: ' . $mime);
     header('X-Content-Type-Options: nosniff');
 
-    if (str_contains($filePath, '/assets/')) {
+    if ($noStore) {
+        header('Cache-Control: no-store');
+    } elseif (str_contains($filePath, '/assets/')) {
         header('Cache-Control: public, max-age=31536000, immutable');
     } else {
         header('Cache-Control: public, max-age=3600');

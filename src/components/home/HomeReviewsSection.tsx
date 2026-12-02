@@ -192,9 +192,10 @@ export function HomeReviewsSection({ onVisibilityChange }: HomeReviewsSectionPro
             {String(reviewIndex + 1).padStart(2, "0")}
             <small>/{String(filteredReviews.length || 1).padStart(2, "0")}</small>
           </span>
-          <div className="review-source-tabs" role="tablist" aria-label="Filtrar por origen de reseña">
+          <div className="review-source-tabs" role="group" aria-label="Filtrar por origen de reseña">
             <button
               type="button"
+              aria-pressed={selectedSource === "all"}
               className={`review-source-tab ${selectedSource === "all" ? "active" : ""}`}
               onClick={() => { setSelectedSource("all"); setReviewIndex(0); }}
             >
@@ -203,6 +204,7 @@ export function HomeReviewsSection({ onVisibilityChange }: HomeReviewsSectionPro
             {isGoogleVisible && (
               <button
                 type="button"
+                aria-pressed={selectedSource === "google"}
                 className={`review-source-tab ${selectedSource === "google" ? "active" : ""}`}
                 onClick={() => { setSelectedSource("google"); setReviewIndex(0); }}
               >
@@ -212,6 +214,7 @@ export function HomeReviewsSection({ onVisibilityChange }: HomeReviewsSectionPro
             {isTripadvisorVisible && (
               <button
                 type="button"
+                aria-pressed={selectedSource === "tripadvisor"}
                 className={`review-source-tab ${selectedSource === "tripadvisor" ? "active" : ""}`}
                 onClick={() => { setSelectedSource("tripadvisor"); setReviewIndex(0); }}
               >
@@ -221,6 +224,7 @@ export function HomeReviewsSection({ onVisibilityChange }: HomeReviewsSectionPro
             {isDirectVisible && (
               <button
                 type="button"
+                aria-pressed={selectedSource === "direct"}
                 className={`review-source-tab ${selectedSource === "direct" ? "active" : ""}`}
                 onClick={() => { setSelectedSource("direct"); setReviewIndex(0); }}
               >

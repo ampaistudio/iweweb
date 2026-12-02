@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api/client';
 import type { SiteHealthStatusResponse, BackupItem } from '../../api/types';
 import { useToast } from '../ui/ToastContext';
@@ -11,47 +11,59 @@ export function useSiteHealthState() {
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [sendingTelegram, setSendingTelegram] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'web' | 'dashboard'>('all');
+  const statusRequest = useRef(0);
 
-  const toast = useToast();
+  const { success, error } = useToast();
 
-  const loadData = async (forceRefresh = false) => {
+  const loadStatus = useCallback(async (forceRefresh = false) => {
+    const request = ++statusRequest.current;
+    const status = await api.health.getStatus(forceRefresh);
+    if (status && request === statusRequest.current) setHealthData(status);
+  }, []);
+
+  const refreshAfterUpdate = useCallback(async () => {
+    try {
+      await loadStatus();
+    } catch {
+      error('No se pudieron refrescar los indicadores. Usá Comprobar ahora para reintentar.');
+    }
+  }, [loadStatus, error]);
+
+  const loadData = useCallback(async (forceRefresh = false) => {
     try {
       if (forceRefresh) setRefreshing(true);
       else setLoading(true);
 
-      const [statusRes, backupsRes] = await Promise.all([
-        api.health.getStatus(forceRefresh),
+      const [, backupsRes] = await Promise.all([
+        loadStatus(forceRefresh),
         api.health.listBackups(),
       ]);
 
-      if (statusRes) {
-        setHealthData(statusRes);
-      }
       if (backupsRes && backupsRes.backups) {
         setBackups(backupsRes.backups);
       }
       if (forceRefresh) {
-        toast.success('Diagnóstico de versiones actualizado desde los registros oficiales.');
+        success('Diagnóstico de versiones actualizado desde los registros oficiales.');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error al cargar el diagnóstico de salud';
-      toast.error(msg);
+      error(msg);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [loadStatus, success, error]);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData();
+  }, [loadData]);
 
   const handleCreateBackup = async () => {
     try {
       setCreatingBackup(true);
       const res = await api.health.createBackup();
       if (res) {
-        toast.success(`Respaldo creado con éxito (${res.size_human}).`);
+        success(`Respaldo creado con éxito (${res.size_human}).`);
         // Refresh backups list
         const backupsRes = await api.health.listBackups();
         if (backupsRes && backupsRes.backups) {
@@ -60,7 +72,7 @@ export function useSiteHealthState() {
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error al generar el respaldo';
-      toast.error(msg);
+      error(msg);
     } finally {
       setCreatingBackup(false);
     }
@@ -70,10 +82,10 @@ export function useSiteHealthState() {
     try {
       setSendingTelegram(true);
       await api.health.notifyTelegram();
-      toast.success('Reporte de salud enviado correctamente al canal de Telegram.');
+      success('Reporte de salud enviado correctamente al canal de Telegram.');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error al enviar la notificación por Telegram';
-      toast.error(msg);
+      error(msg);
     } finally {
       setSendingTelegram(false);
     }
@@ -89,6 +101,7 @@ export function useSiteHealthState() {
     activeTab,
     setActiveTab,
     loadData,
+    refreshAfterUpdate,
     handleCreateBackup,
     handleNotifyTelegram,
   };
