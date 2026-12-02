@@ -318,6 +318,7 @@ export interface ComponentHealth {
   declared_version: string;
   installed_version: string;
   latest_version: string;
+  compatible_latest_version?: string | null;
   severity: HealthSeverity;
   status_text: string;
 }

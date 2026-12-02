@@ -225,6 +225,8 @@ def stamp(release, site):
         'id': release.name,
         'base_release': baseline.get('id') or baseline.get('commit'),
         'source_sha256': (release / 'source').read_text(),
+        'node_version': subprocess.check_output(
+            ['node', '-p', 'process.versions.node'], text=True, timeout=10).strip(),
         'migrations': baseline.get('migrations', []),
         'files': {p.relative_to(release).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in files},

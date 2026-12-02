@@ -45,7 +45,19 @@ class SiteHealthController {
         $panelDir = $this->config['app']['panel_dir'] ?? 'admin-panel';
         $this->activeRelease = LocalMaintenance::activeRelease($this->config);
         $this->runtimeChecker = new HealthRuntimeChecker($this->pdo, $this->config, $this->cacheDir);
-        $this->dependencyChecker = new HealthDependencyChecker($this->activeRelease ?? $this->rootDir, $this->cacheDir, $panelDir);
+        $nodeMajor = null;
+        if ($this->activeRelease !== null) {
+            $manifestPath = $this->activeRelease . '/release.json';
+            $rawManifest = is_readable($manifestPath) ? file_get_contents($manifestPath) : false;
+            $manifest = $rawManifest !== false ? json_decode($rawManifest, true) : null;
+            $nodeVersion = $manifest['node_version'] ?? null;
+            if (is_string($nodeVersion) && preg_match('/^([1-9][0-9]*)\.[0-9]+\.[0-9]+$/D', $nodeVersion, $parts)) {
+                $nodeMajor = (int)$parts[1];
+            }
+        }
+        $this->dependencyChecker = new HealthDependencyChecker(
+            $this->activeRelease ?? $this->rootDir, $this->cacheDir, $panelDir, $nodeMajor
+        );
         $this->backupService = new HealthBackupService($this->pdo, $this->config, $this->backupsDir);
         $this->telegramNotifier = new HealthTelegramNotifier($this->config, $this->cacheDir);
     }

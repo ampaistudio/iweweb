@@ -34,7 +34,12 @@ class HealthDependencyChecker {
         '@types/react-dom'             => 'Definiciones de Tipos para React DOM',
     ];
 
-    public function __construct(string $rootDir, string $cacheDir, string $panelDir = 'admin-panel') {
+    public function __construct(
+        string $rootDir,
+        string $cacheDir,
+        string $panelDir = 'admin-panel',
+        private ?int $maintenanceNodeMajor = null
+    ) {
         $this->rootDir = $rootDir;
         $this->cacheDir = $cacheDir;
         $this->panelDir = $panelDir;
@@ -133,6 +138,10 @@ class HealthDependencyChecker {
 
         // 3. Query NPM Registry for latest version
         $latest = $this->fetchNpmLatestVersion($pkgName, $forceRefresh);
+        $nodeMajor = $pkgName === '@types/node' ? $this->maintenanceNodeMajor : null;
+        $compatible = $nodeMajor !== null
+            ? $this->fetchNpmLatestVersion($pkgName, $forceRefresh, $nodeMajor) : null;
+        $target = $nodeMajor !== null ? $compatible : $latest;
 
         // 4. Calculate severity
         $severity = 'green';
@@ -141,12 +150,16 @@ class HealthDependencyChecker {
         if ($installed === 'No instalado') {
             $severity = 'red';
             $statusText = 'Paquete no encontrado en node_modules';
-        } elseif ($latest === null) {
+        } elseif ($nodeMajor !== null && !str_starts_with($installed, $nodeMajor . '.')) {
+            $severity = 'red';
+            $statusText = "Los tipos instalados requieren alinearse con Node {$nodeMajor}";
+        } elseif ($target === null) {
             $severity = 'yellow';
-            $statusText = 'No se pudo consultar el registry de NPM';
+            $statusText = $nodeMajor === null ? 'No se pudo consultar el registry de NPM'
+                : "No se pudo comprobar la última versión compatible con Node {$nodeMajor}";
         } else {
             $cleanInstalled = preg_replace('/[^\d\.]/', '', explode('-', $installed)[0]);
-            $cleanLatest = preg_replace('/[^\d\.]/', '', explode('-', $latest)[0]);
+            $cleanLatest = preg_replace('/[^\d\.]/', '', explode('-', $target)[0]);
 
             if (version_compare($cleanLatest, $cleanInstalled, '<=')) {
                 $severity = 'green';
@@ -162,15 +175,19 @@ class HealthDependencyChecker {
 
                 if ($latMajor !== $instMajor) {
                     $severity = 'red';
-                    $statusText = "Actualización mayor disponible ({$latest})";
+                    $statusText = "Actualización mayor disponible ({$target})";
                 } elseif ($latMinor !== $instMinor) {
                     $severity = 'yellow';
-                    $statusText = "Actualización menor disponible ({$latest})";
+                    $statusText = "Actualización menor disponible ({$target})";
                 } else {
                     $severity = 'yellow';
-                    $statusText = "Actualización de parche disponible ({$latest})";
+                    $statusText = "Actualización de parche disponible ({$target})";
                 }
             }
+        }
+
+        if ($nodeMajor !== null && $latest !== null && (int)$latest > $nodeMajor) {
+            $statusText .= " · Rama {$latest} para revisión al cambiar Node";
         }
 
         return [
@@ -179,14 +196,16 @@ class HealthDependencyChecker {
             'declared_version'  => $declared ?: 'No declarada',
             'installed_version' => $installed,
             'latest_version'    => $latest ?: 'Desconocida',
+            'compatible_latest_version' => $compatible,
             'severity'          => $severity,
             'status_text'       => $statusText,
         ];
     }
 
-    public function fetchNpmLatestVersion(string $pkgName, bool $forceRefresh = false): ?string {
+    public function fetchNpmLatestVersion(string $pkgName, bool $forceRefresh = false, ?int $major = null): ?string {
         $safeName = preg_replace('/[^a-zA-Z0-9_\-@]/', '_', $pkgName);
-        $cacheFile = $this->cacheDir . "/npm_{$safeName}.json";
+        $cacheKey = $major === null ? $safeName : "{$safeName}_major_{$major}";
+        $cacheFile = $this->cacheDir . "/npm_{$cacheKey}.json";
 
         // Check 24-hour cache
         if (!$forceRefresh && file_exists($cacheFile) && (time() - filemtime($cacheFile) < 86400)) {
@@ -197,28 +216,34 @@ class HealthDependencyChecker {
         }
 
         // Fetch from npm registry
-        $url = 'https://registry.npmjs.org/' . urlencode($pkgName) . '/latest';
-        if (str_starts_with($pkgName, '@')) {
-            // Scoped packages: encode scope and package: @tailwindcss/vite -> @tailwindcss%2Fvite
-            $url = 'https://registry.npmjs.org/' . str_replace('/', '%2F', $pkgName) . '/latest';
-        }
+        $packagePath = str_replace('%40', '@', rawurlencode($pkgName));
+        $url = 'https://registry.npmjs.org/' . $packagePath . ($major === null ? '/latest' : '');
+        $accept = $major === null ? 'application/json' : 'application/vnd.npm.install-v1+json';
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 5,
             CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_HTTPHEADER     => ['Accept: application/json', 'User-Agent: iWE-Health-Checker/1.0'],
+            CURLOPT_HTTPHEADER     => ['Accept: ' . $accept, 'User-Agent: iWE-Health-Checker/1.0'],
         ]);
 
         $response = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
         if ($httpCode === 200 && $response) {
             $data = json_decode($response, true);
-            if (!empty($data['version'])) {
-                $version = (string)$data['version'];
+            $version = $data['version'] ?? null;
+            if ($major !== null) {
+                $version = null;
+                foreach (($data['versions'] ?? []) as $tag => $entry) {
+                    if (empty($entry['deprecated']) && preg_match('/^' . $major . '\.[0-9]+\.[0-9]+$/D', $tag)
+                        && ($version === null || version_compare($tag, $version, '>'))) {
+                        $version = $tag;
+                    }
+                }
+            }
+            if (is_string($version) && $version !== '') {
                 file_put_contents($cacheFile, json_encode([
                     'version'    => $version,
                     'updated_at' => date('Y-m-d H:i:s'),

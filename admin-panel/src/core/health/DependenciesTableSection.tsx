@@ -91,6 +91,9 @@ export const DependenciesTableSection: React.FC<DependenciesTableSectionProps> =
                     </td>
                     <td className="py-3.5 px-4 font-mono text-secondary">
                       {item.latest_version}
+                      {item.compatible_latest_version && item.compatible_latest_version !== item.latest_version && (
+                        <span className="block text-xs">Compatible: {item.compatible_latest_version}</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">
